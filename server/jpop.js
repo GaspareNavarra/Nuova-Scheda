@@ -1,0 +1,140 @@
+// Volumi italiani J-POP Manga per la "nuova scheda".
+// Catalogo: l'elenco prodotti del negozio Shopify di J-POP (products.json), tenuto in cache 24 ore.
+// Catalogo e date sono salvati anche su disco (data/jpop-cache.json), così un riavvio non riscarica tutto:
+// il negozio risponde 429 ("troppe richieste") se lo si interroga troppo spesso.
+// Data di uscita: la voce "Data pub." nella pagina del volume. Se il sito cambia, sono da aggiornare
+// le funzioni volumeOf/seriesOf e la regex di pubDate.
+const BASE = 'https://j-pop.it';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) nuova-scheda-personale/1.0';
+const fs = require('fs');
+const path = require('path');
+const CACHE_FILE = path.join(__dirname, 'data', 'jpop-cache.json');
+const CATALOG_MS = 24 * 60 * 60 * 1000;
+const DATE_MS = 12 * 60 * 60 * 1000;
+const MESI = { gennaio: 1, febbraio: 2, marzo: 3, aprile: 4, maggio: 5, giugno: 6, luglio: 7, agosto: 8, settembre: 9, ottobre: 10, novembre: 11, dicembre: 12 };
+
+const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Con 429 aspetta e riprova fino a 3 volte, ma solo se l'attesa è breve: se il sito chiede di aspettare di più
+// (es. 60 secondi) non si aspetta, si usano le date già salvate e per quel tempo non lo si interroga più.
+// Ogni richiesta ha un tempo massimo, così un sito lento non blocca la nuova scheda.
+let blockedUntil = 0;
+async function get(p) {
+  for (let attempt = 0; ; attempt++) {
+    if (Date.now() < blockedUntil) throw new Error('J-POP chiede di aspettare');
+    const r = await fetch(BASE + p, { headers: { 'User-Agent': UA, 'Accept-Language': 'it-IT,it' }, signal: AbortSignal.timeout(10000) });
+    if (r.status === 429) {
+      const wait = +r.headers.get('retry-after') || 2 ** (attempt + 1);
+      if (wait > 8 || attempt >= 3) { blockedUntil = Date.now() + Math.max(wait, 30) * 1000; throw new Error('J-POP ha risposto 429'); }
+      await sleep(wait * 1000); continue;
+    }
+    if (!r.ok) throw new Error(`J-POP ha risposto ${r.status}`);
+    return r;
+  }
+}
+
+// ---- cache su disco ----
+let disk = { catalogAt: 0, catalog: [], dates: {}, announced: {} };
+try { disk = { ...disk, ...JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')) }; } catch {}
+let saveTimer;
+const saveDisk = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => {
+  try { fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true }); fs.writeFileSync(CACHE_FILE, JSON.stringify(disk)); } catch {}
+}, 1000); };
+
+// Le varianti, i cofanetti e le edizioni speciali non contano come "prossimo volume"
+const isExtra = p => /variant|cut-price|cofanetto|box|bundle|limited|special|gadget|standee/i.test(p.handle + ' ' + p.title);
+const volumeOf = p => { const m = /(?:vol\.?\s*)?(\d+(?:\.\d+)?)\s*$/i.exec(p.title.trim()); return m ? parseFloat(m[1]) : null; };
+const seriesOf = p => { const t = (p.tags || []).find(t => /^serie:/i.test(t)); return t ? t.slice(6).trim() : null; };
+
+let catalog = disk.catalog.length ? new Map(disk.catalog) : null, catalogAt = disk.catalogAt, loading = null;
+async function loadCatalog() {
+  if (catalog && Date.now() - catalogAt < CATALOG_MS) return catalog;
+  if (loading) return loading;
+  loading = (async () => {
+    const all = [];
+    for (let page = 1; page <= 60; page++) {
+      if (page > 1) await sleep(500); // con calma, una pagina ogni mezzo secondo
+      const { products } = await (await get(`/collections/all/products.json?limit=250&page=${page}`)).json();
+      if (!products.length) break;
+      for (const p of products) {
+        const series = seriesOf(p);
+        if (!series || isExtra(p)) continue;
+        const vol = volumeOf(p);
+        if (vol === null) continue;
+        all.push({ series, vol, handle: p.handle, title: p.title, image: p.images?.[0]?.src || '' });
+      }
+    }
+    const bySeries = new Map();
+    for (const v of all) {
+      if (!bySeries.has(v.series)) bySeries.set(v.series, []);
+      bySeries.get(v.series).push(v);
+    }
+    for (const list of bySeries.values()) list.sort((a, b) => a.vol - b.vol);
+    catalog = bySeries; catalogAt = Date.now();
+    disk.catalog = [...bySeries]; disk.catalogAt = catalogAt; saveDisk();
+    return catalog;
+  })().finally(() => { loading = null; });
+  return loading;
+}
+
+const small = src => src ? src.replace(/(\.\w+)(\?|$)/, '_200x$1$2') : '';
+
+async function search(q) {
+  const cat = await loadCatalog(), nq = norm(q);
+  if (!nq) return [];
+  const words = nq.split(' ');
+  const hits = [];
+  for (const [series, vols] of cat) {
+    const ns = ' ' + norm(series + ' ' + vols[0].title);
+    if (!words.every(w => ns.includes(' ' + w))) continue; // ogni parola deve iniziare una parola del titolo
+    const last = vols[vols.length - 1];
+    hits.push({ id: series, title: series, cover: small(last.image),
+      sub: `J-POP, ultimo volume: ${last.vol}`,
+      score: norm(series).startsWith(nq) ? 0 : 1 });
+  }
+  return hits.sort((a, b) => a.score - b.score || a.title.localeCompare(b.title)).slice(0, 8).map(({ score, ...h }) => h);
+}
+
+// Le date già passate non cambiano più: restano in cache per sempre. Quelle future o mancanti si ricontrollano ogni 12 ore.
+async function pubDate(handle) {
+  const hit = disk.dates[handle], today = new Date().toISOString().slice(0, 10);
+  if (hit && ((hit.date && hit.date <= today) || Date.now() - hit.at < DATE_MS)) return hit.date;
+  const html = await (await get('/products/' + handle)).text();
+  const text = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  const m = /Data pub\.?\s*(\d{1,2})\s+([a-z]+)\s+(\d{4})/i.exec(text);
+  const date = m && MESI[m[2].toLowerCase()] ? `${m[3]}-${String(MESI[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+  disk.dates[handle] = { at: Date.now(), date }; saveDisk();
+  return date;
+}
+
+// Ultimo volume uscito e, se annunciato, il prossimo (con data di uscita)
+// Date annunciate da altre fonti (Dynit): restano salvate anche quando il sito toglie il volume
+function remember(series, vol, date) {
+  disk.announced = disk.announced || {};
+  if (disk.announced[series + '#' + vol] !== date) { disk.announced[series + '#' + vol] = date; saveDisk(); }
+}
+
+// dateOf(vol): fonte di riserva per i volumi di cui J-POP non dà la data (la usa server.js con Dynit)
+async function latest(series, dateOf) {
+  const cat = await loadCatalog();
+  const vols = cat.get(series);
+  if (!vols) throw new Error('Serie non trovata su J-POP');
+  const today = new Date().toISOString().slice(0, 10);
+  const tail = vols.slice(-3); // gli ultimi tre bastano a trovare "uscito" e "in arrivo"
+  const dated = [];
+  for (const v of tail) {
+    let date = await pubDate(v.handle).catch(() => disk.dates[v.handle]?.date ?? null);
+    if (!date && dateOf) { date = await dateOf(v.vol).catch(() => null); if (date) remember(series, v.vol, date); }
+    if (!date) date = disk.announced?.[series + '#' + v.vol] ?? null;
+    dated.push({ ...v, date });
+  }
+  const out = dated.filter(v => v.date && v.date <= today).pop() || null;
+  const next = dated.find(v => v.date && v.date > today) || null;
+  const pick = v => v && { vol: v.vol, date: v.date, cover: small(v.image), url: `${BASE}/products/${v.handle}` };
+  const shown = next || out || vols[vols.length - 1];
+  return { id: series, title: series, cover: small(shown.image), url: `${BASE}/products/${shown.handle}`, last: pick(out), next: pick(next), total: vols.length,
+    urls: Object.fromEntries(vols.map(v => [v.vol, `${BASE}/products/${v.handle}`])) }; // per aprire il primo volume che manca
+}
+
+module.exports = { search, latest, remember };

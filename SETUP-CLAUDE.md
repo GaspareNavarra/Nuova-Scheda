@@ -1,0 +1,188 @@
+# Nuova scheda personale: setup su un nuovo PC
+
+> **Per Claude Code:** l'utente ti ha chiesto di leggere questo file. Esegui la sezione
+> [Procedura di setup](#procedura-di-setup) dall'inizio, un passo alla volta, verificando ogni
+> risultato prima di andare avanti. I passi segnati con 👤 li deve fare l'utente nel browser:
+> guidalo e aspetta che ti confermi. Parla in italiano.
+> I percorsi sono relativi alla cartella che contiene questo file (`nuova-scheda\`), che comprende anche
+> il server locale in `nuova-scheda\server\`. Sul PC di casa il percorso completo sarà diverso da quello di lavoro:
+> ricavalo, non copiarlo da qui.
+
+---
+
+## Cos'è
+
+Un'estensione per **Brave** (Manifest V3, va bene qualsiasi browser Chromium) che sostituisce la nuova scheda con:
+
+- orologio, saluto, data e barra della giornata di lavoro (orari e pausa pranzo configurabili), conto alla rovescia al weekend
+- sfondo con un "sole" che si sposta durante l'orario di lavoro
+- ricerca Brave con suggerimenti
+- link a pillola: Lavoro / Personale, con stella per tenerli in primo piano (AnimeWorld è in primo piano di default)
+- lista "Da fare"
+- meteo con Open-Meteo (dalla posizione o dalla città impostata)
+- oroscopo (segno di default: Cancro)
+- **anime in uscita** con AniList (il click apre la ricerca su AnimeWorld) e **manga in uscita**: volumi italiani J-POP, Star Comics e Dynit, con il contatore "ho fino al vol. N"
+- impostazioni (ingranaggio in alto a destra): nome, orari, segno, città, colore principale (6 colori + selettore, predefinito arancio `#d9622b`)
+
+Il riquadro "Appunti" è stato tolto apposta: l'utente usa il Blocco note. Lo stile è conservato in `stile-appunti.html` per una futura app di note.
+
+## File e dipendenze
+
+| Percorso | Cosa fa |
+|---|---|
+| `nuova-scheda\manifest.json` | Manifest MV3, versione 1.3.2. `chrome_url_overrides.newtab = index.html`, permesso `geolocation` |
+| `nuova-scheda\index.html`, `app.js` | Pagina e logica (MV3: niente script inline né `onclick=` nell'HTML) |
+| `nuova-scheda\stile-appunti.html` | Solo riferimento di stile, non usato dalla pagina |
+| `nuova-scheda\server\` | **Server locale Node** su `http://localhost:3000`: serve oroscopo e manga. Node ≥ 18, **nessuna dipendenza npm** |
+| `nuova-scheda\server\data\` | Cache rigenerabili: `jpop-cache.json`, `editori-cache.json`, `latest.json` e un file al giorno |
+| Esecuzione automatica: `nuova-scheda-server.vbs` | Avvia il server nascosto all'accesso a Windows |
+
+Endpoint del server usati dalla scheda:
+- `/api/oroscopo`
+- `/api/manga/search?q=[&src=jpop|star|dynit]`
+- `/api/manga/latest?id=`: id senza prefisso = J-POP, oppure `star:...` o `dynit:...`
+
+Il server risponde con `Access-Control-Allow-Origin: *`.
+
+Servizi esterni, nessuno richiede chiavi:
+- AniList: `graphql.anilist.co`, chiamato direttamente dalla pagina
+- Open-Meteo
+- suggerimenti di Brave Search
+- `zodiac-online-20.vercel.app`: riserva dell'oroscopo solo come link (dalla pagina Vercel non si può leggere, vedi Note)
+- dal server: j-pop.it, starcomics.com, dynit.it
+
+## Dati dell'utente
+
+Tutto sta nel `localStorage` dell'estensione con il prefisso `ns.`:
+
+| Chiave | Contenuto |
+|---|---|
+| `ns.cfg` | Impostazioni |
+| `ns.links` | Link |
+| `ns.todos` | Da fare |
+| `ns.geo` | Posizione |
+| `ns.rel.anime`, `ns.rel.manga` | Serie seguite e volumi posseduti |
+| `ns.relLast.*` | Cache delle liste |
+| `ns.mig.*` | Migrazioni una tantum |
+
+**I dati non viaggiano con i file**: un'estensione installata su un nuovo PC parte vuota, con i link predefiniti.
+Per portarli c'è il backup facoltativo `ns-backup.json`: vedi il passo 4 per l'import, e l'Appendice per l'export dal PC di lavoro.
+
+---
+
+## Procedura di setup
+
+### 1. Controlli preliminari
+1. Verifica che dentro `nuova-scheda` ci sia la cartella `server` con `server.js`, `jpop.js` ed `editori.js`.
+   Se manca, oroscopo e manga non funzionano: chiedi all'utente di copiarla.
+2. Se le cartelle arrivano da zip, mail o cloud, togli il blocco "scaricato da Internet":
+   `Get-ChildItem -Recurse <cartella> | Unblock-File`.
+3. Verifica che Brave sia installato. Se l'utente usa un altro browser Chromium, la procedura è la stessa: `chrome://extensions`, `edge://extensions`.
+4. Verifica Node: `node --version` deve dare **≥ 18**, e trova il percorso con `(Get-Command node).Source`.
+   Se manca, **chiedi prima all'utente** e poi installalo, ad esempio con `winget install OpenJS.NodeJS.LTS`.
+   Python non serve e sul PC di lavoro non c'era.
+
+### 2. Server locale (oroscopo e manga)
+1. Avvialo per prova: `Start-Process -WindowStyle Hidden -FilePath <node.exe> -ArgumentList 'server.js' -WorkingDirectory '<percorso>\nuova-scheda\server'`.
+2. Controlla che risponda: `Invoke-WebRequest http://localhost:3000/api/oroscopo -UseBasicParsing` deve dare 200 con JSON.
+   Se la porta 3000 è occupata, trova il processo e chiedi all'utente come procedere. La porta è fissa anche in `manifest.json` e in `app.js`.
+3. Avvio automatico: crea `nuova-scheda-server.vbs` nella cartella Esecuzione automatica, che si trova con `[Environment]::GetFolderPath('Startup')`.
+   Usa i percorsi **di questo PC**:
+   ```vbs
+   ' Tiene acceso il server (:3000) della nuova scheda: se si ferma, lo riavvia
+   Set sh = CreateObject("WScript.Shell")
+   sh.CurrentDirectory = "<percorso completo>\nuova-scheda\server"
+   Do
+     started = Timer
+     sh.Run "cmd /c """"<percorso completo di node.exe>"" server.js >> data\server.log 2>&1""", 0, True
+     If Abs(Timer - started) < 3 Then
+       WScript.Sleep 60000
+     Else
+       WScript.Sleep 10000
+     End If
+   Loop
+   ```
+   Prima di eseguirlo, ferma il server avviato al punto 1 (processo `node.exe` con `server.js` nella riga di comando). Poi lancialo con `wscript "<vbs>"` (resta acceso in background) e verifica di nuovo con la richiesta a `/api/oroscopo`.
+4. La prima ricerca dei manga J-POP scarica il catalogo, che richiede circa 2 minuti, poi resta in cache 24 ore.
+   Se `data\jpop-cache.json` è stato copiato insieme alla cartella, la ricerca è subito veloce.
+   **Non** fare ricerche a raffica su j-pop.it: risponde 429.
+
+### 3. Installazione dell'estensione
+👤 Guida l'utente:
+1. Apre `brave://extensions`.
+2. Attiva **Modalità sviluppatore**, in alto a destra.
+3. Clicca **Carica estensione non pacchettizzata** e sceglie la cartella `nuova-scheda`. Dagli tu il percorso completo da incollare.
+4. Apre una nuova scheda. Se Brave chiede se mantenere la pagina modificata dall'estensione: **Sì / Mantieni**.
+5. Se in fondo alla pagina compare il riquadro "Personalizza Brave" con una banda grigia: lo toglie dal pannello Personalizza.
+   È una funzione di Brave e la pagina non può rimuoverlo. In alternativa: `brave://flags`, cerca "footer".
+6. Alla prima apertura il browser chiede la posizione per il meteo: va concessa. In alternativa si scrive la città nelle impostazioni.
+
+### 4. Dati (facoltativo)
+Se nella cartella c'è `ns-backup.json`, esportato dal PC di lavoro come spiegato nell'Appendice:
+👤 l'utente apre una nuova scheda, poi F12 → Console, e incolla questo comando sostituendo `<JSON>` con il contenuto del file:
+```js
+Object.entries(<JSON>).forEach(([k, v]) => localStorage.setItem(k, v)); location.reload();
+```
+Il JSON contiene stringhe già serializzate: vanno salvate così come sono.
+
+### 5. Verifica finale
+Chiedi all'utente di confermare che vede:
+- orologio e barra della giornata
+- meteo
+- oroscopo, che **richiede il server**
+- anime: aggiungine uno con +
+- manga: aggiungine uno con + e controlla che la ricerca trovi le serie J-POP, Star Comics e Dynit
+
+Se non hai modo di vedere la pagina, fatti mandare uno screenshot. Lo Strumento di cattura li salva in `Immagini\Screenshots`.
+
+---
+
+## Risoluzione problemi
+
+| Sintomo | Causa / soluzione |
+|---|---|
+| Oroscopo: "non è raggiungibile" e manga: "il server dell'oroscopo sul PC è spento" | Server non avviato: rifai il passo 2 |
+| Manga: "Dati dell'editore non disponibili ora" | Dynit è dietro Cloudflare e a volte risponde 403, oppure è lento (3-5 s). Riprova più tardi |
+| "Accesso a ... non concesso" | Qualcuno ha aggiunto host in `host_permissions` dopo l'installazione: Brave non li concede, vedi Note |
+| Le modifiche ai file non si vedono | ↻ sull'estensione in `brave://extensions`. Dopo modifiche al server va riavviato il processo node |
+| Link di AnimeWorld non funziona | AnimeWorld cambia dominio ogni tanto: aggiorna il link dalla pagina (Modifica link) |
+
+## Note tecniche (errori già fatti, da non ripetere)
+
+- **Brave non concede `host_permissions` aggiunti dopo l'installazione** e rifiuta anche `chrome.permissions.request` sugli `optional_host_permissions`.
+  Per una nuova API esterna:
+  - usane una che risponde con CORS `*` (come AniList, che infatti non è nel manifest apposta)
+  - oppure passa dal server su `localhost:3000`, che manda già `Access-Control-Allow-Origin: *`
+- L'oroscopo letto direttamente da Vercel **non funziona** in Brave, perché Vercel non manda l'header CORS. L'utente ha chiesto di tornare al server locale.
+  Per farlo funzionare senza server bisognerebbe aggiungere CORS all'app Vercel, ma il suo progetto non è in queste cartelle.
+- MV3: niente script inline né gestori `onclick=` nell'HTML, tutto il JS sta in `app.js`.
+- Nelle stringhe JS gli apostrofi italiani rompono le stringhe tra apici singoli: usare doppi apici, template string o `\'`.
+  Preferire lo strumento Edit alle sostituzioni via script (si erano persi dei backslash nelle regex).
+- MangaDex e MangaWorld sono stati abbandonati: copertine protette, mancano i volumi ufficiali italiani, ci sono solo scan. Panini è stato escluso su scelta dell'utente.
+- Brave avviato in modalità headless per i test non ha prodotto nulla di utile: per verificare la pagina servono gli screenshot dell'utente.
+- Mai scrivere email o token dell'utente nei file.
+
+## Idee in sospeso (non chieste come lavoro da fare)
+- App di note con lo stile di `stile-appunti.html`.
+- Oroscopo senza server locale, aggiungendo CORS all'app Vercel.
+- Scorciatoie da tastiera: `/` per la ricerca, `T` per un nuovo "da fare".
+
+## Stato al 26/11/2026 (PC di lavoro)
+- ✅ Tutto funzionante sul PC di lavoro, l'utente ha confermato con "perfetto".
+- Versione nel manifest: 1.3.2. `app.js` e `index.html` sono cambiati anche dopo e la versione non è stata aggiornata, ma non incide su nulla.
+- I dati (link, da fare, serie seguite) restano nel browser di lavoro, a meno di fare l'export descritto qui sotto.
+
+---
+
+## Appendice: export dei dati dal PC di lavoro
+
+👤 Sul PC di lavoro: apri una nuova scheda, poi F12 → Console, e incolla:
+```js
+copy(JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([k]) => k.startsWith('ns.') && !k.startsWith('ns.relLast')))))
+```
+Poi salva quello che è stato copiato negli appunti in `nuova-scheda\ns-backup.json` e porta la cartella a casa.
+
+## Aggiornamento del 22/12/2026
+- Un solo progetto: il server, prima nella cartella separata "Oroscopo web 2.0", ora sta in `nuova-scheda\server\`.
+- `server.js` era andato perso: è stato ricomposto dal repo GitHub Zodiac-Online-2.0 (oroscopo) e dal codice in `ANIME-MANGA-HANDOFF.md` (manga).
+- Per fermare il server va chiuso prima `wscript.exe` (che lo riavvia), poi `node.exe`.

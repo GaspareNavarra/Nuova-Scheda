@@ -1,0 +1,5 @@
+# Cache e log creati dal server
+server/data/*
+!server/data/.gitkeep
+# Copia dei dati personali del browser
+ns-backup.json

@@ -1,0 +1,23 @@
+<!-- Riquadro "Appunti" tolto dalla nuova scheda il 2026-11-25.
+     Conservato come base di stile per una futura app personale di note.
+     Dipende dai token di colore e dai font definiti in :root in index.html
+     (--surface, --line, --ink, --muted, --display, --body). -->
+<style>
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 20px 22px; min-width: 0; }
+  .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+  .panel h2 { margin: 0; font-family: var(--display); font-size: 22px; font-weight: 600; font-variation-settings: "wdth" 85; letter-spacing: -.01em; }
+  .muted { color: var(--muted); font-size: 13px; }
+  textarea.notes { width: 100%; min-height: 290px; resize: vertical; border: 0; background: transparent; padding: 0; font: inherit; line-height: 1.65; color: var(--ink); outline: none; }
+</style>
+
+<section class="panel">
+  <div class="panel-head"><h2>Appunti</h2><span class="muted" id="saved"></span></div>
+  <textarea class="notes" id="notes" placeholder="Scrivi qui. Si salva mentre scrivi." aria-label="Appunti"></textarea>
+</section>
+
+<script>
+  // Salvataggio automatico con piccolo ritardo (debounce)
+  $('notes').value = store.get('notes', '');
+  let nt; $('notes').oninput = () => { clearTimeout(nt); $('saved').textContent = 'Salvataggio…';
+    nt = setTimeout(() => { store.set('notes', $('notes').value); $('saved').textContent = 'Salvato'; }, 400); };
+</script>

@@ -1,0 +1,15 @@
+﻿NUOVA SCHEDA: COME FARLA PARTIRE SU UN ALTRO PC
+
+1. Estrai la cartella "nuova-scheda" in un posto definitivo (poi non spostarla).
+2. Installa Node.js LTS da https://nodejs.org, se non c'è già.
+3. Doppio click su "Avvia server.vbs". Non si apre nessuna finestra: è normale.
+   Controllo: http://localhost:3000/api/oroscopo deve mostrare del testo.
+4. In Brave apri brave://extensions, attiva "Modalità sviluppatore",
+   premi "Carica estensione non pacchettizzata" e scegli la cartella "nuova-scheda".
+5. Avvio automatico: premi Win+R, scrivi shell:startup e metti lì
+   un COLLEGAMENTO a "Avvia server.vbs" (non il file stesso).
+
+Link, cose da fare, anime e manga seguiti stanno nel browser e non sono in questo zip:
+per portarli vedi l'Appendice di SETUP-CLAUDE.md.
+In alternativa, fai seguire SETUP-CLAUDE.md a Claude Code: se hai già fatto
+il punto 5, digli di non creare un secondo avvio automatico.
