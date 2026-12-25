@@ -5,7 +5,8 @@
 // next / last = { vol, date: "AAAA-MM-GG" } (prossimo volume annunciato / ultimo già uscito).
 //
 // Note sulle fonti:
-// - J-POP è un negozio Shopify: il catalogo intero si scarica a pagine da products.json (circa un minuto)
+// - J-POP è un negozio Shopify: il catalogo si legge dalla sitemap (7 richieste, circa 15 secondi), perché da
+//   dicembre 2026 products.json risponde sempre 429. Titolo e copertina stanno in <image:image>;
 //   e resta in cache 24 ore in data/jpop-cache.json. La data di uscita sta solo nella pagina del prodotto
 //   ("Data pub.") e si salva in data/jpop-date.json. j-pop.it risponde 429 alle raffiche e chiede di aspettare
 //   un minuto: le richieste vanno in fila, distanziate, e in quel minuto non lo si interroga.
@@ -24,6 +25,7 @@ const DATA_DIR = path.join(__dirname, 'data');
 const JPOP_CACHE = path.join(DATA_DIR, 'jpop-cache.json');
 const JPOP_DATES = path.join(DATA_DIR, 'jpop-date.json');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+const UA_VERO = 'NuovaScheda/1.0 (uso personale)'; // J-POP e Star Comics respingono chi si finge Chrome
 const DAY = 864e5;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const log = msg => console.log(`[${new Date().toLocaleString('it-IT')}] manga: ${msg}`);
@@ -77,7 +79,7 @@ async function jpopFetch(url, as = 'text', patient = false) {
   for (let attempt = 0; ; attempt++) {
     const job = jpopQueue.then(async () => {
       if (Date.now() < jpopBlockedUntil) return null;
-      const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'it-IT' }, signal: AbortSignal.timeout(20000) });
+      const r = await fetch(url, { headers: { 'User-Agent': UA_VERO, 'Accept-Language': 'it-IT' }, signal: AbortSignal.timeout(20000) });
       if (r.status === 429) { jpopBlockedUntil = Date.now() + (+r.headers.get('retry-after') || 60) * 1000; return null; }
       if (!r.ok) throw new HttpError(502, `J-POP ha risposto ${r.status}`);
       return { body: await (as === 'json' ? r.json() : r.text()) };
@@ -107,18 +109,20 @@ function loadCatalogFromDisk() {
 }
 async function downloadCatalog() {
   log('scarico il catalogo J-POP...');
+  const old = new Map((catalog?.items || []).map(i => [i.h, i])); // la sitemap non dice preordine e messa in vendita: valgono quelli già noti
+  const index = await jpopFetch(`${JPOP}/sitemap.xml`, 'text', true);
+  const maps = [...index.matchAll(/<loc>([^<]*\/sitemap_products_[^<]*)<\/loc>/g)].map(m => decode(m[1])).filter(u => /^https:\/\/(www\.)?j-pop\.it\//.test(u));
   const items = [];
-  for (let page = 1; page < 200; page++) {
-    const j = await jpopFetch(`${JPOP}/products.json?limit=250&page=${page}`, 'json', true);
-    if (!j.products?.length) break;
-    for (const p of j.products) {
-      items.push({
-        t: p.title, h: p.handle, img: p.images?.[0]?.src || '',
-        serie: (p.tags.find(t => t.startsWith('serie:')) || '').slice(6),
-        pre: p.tags.some(t => /^PREORDER/.test(t)), pub: (p.published_at || '').slice(0, 10),
-      });
+  for (const u of maps) {
+    const xml = await jpopFetch(u, 'text', true);
+    for (const [, block] of xml.matchAll(/<url>([\s\S]*?)<\/url>/g)) {
+      const h = (/<loc>[^<]*\/products\/([^<]+)<\/loc>/.exec(block) || [])[1]; if (!h) continue;
+      const o = old.get(h);
+      const t = decode((/<image:title>([^<]*)</.exec(block) || [])[1] || '').trim() || o?.t || h.replace(/-/g, ' ').toUpperCase();
+      items.push({ t, h, img: decode((/<image:loc>([^<]*)</.exec(block) || [])[1] || '') || o?.img || '', serie: o?.serie || '', pre: !!o?.pre, pub: o?.pub || '' });
     }
   }
+  if (items.length < Math.max(100, old.size / 2)) throw new Error(`sitemap incompleta: ${items.length} prodotti`);
   catalog = { fetchedAt: new Date().toISOString(), items };
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(JPOP_CACHE, JSON.stringify(catalog)); } catch {}
   log(`catalogo J-POP pronto: ${items.length} prodotti`);
@@ -183,7 +187,7 @@ async function jpopLatest(id) {
   const vols = mainVols(g);
   // le date servono solo per gli ultimi volumi: si leggono le ultime due pagine prodotto
   const tail = vols.slice(-2);
-  for (const v of tail) { try { v.date = await jpopDate(v.h); } catch { v.date = null; } }
+  for (const v of tail) v.date = await jpopDate(v.h); // se il sito non risponde: errore, non una data sbagliata
   for (const v of tail) if (!v.date && !v.pre && v.pub) v.date = v.pub; // senza data: quando è stato messo in vendita
   const top = vols[vols.length - 1];
   const urls = Object.fromEntries(vols.map(v => [Math.floor(v.vol), `${JPOP}/products/${v.h}`]));
@@ -201,7 +205,7 @@ function starRequest(p) {
     s.setTimeout(30000, () => s.close());
   }
   return new Promise((resolve, reject) => {
-    const req = starSession.request({ ':path': p, 'user-agent': 'NuovaScheda/1.0 (uso personale)', 'accept-language': 'it-IT', 'x-requested-with': 'XMLHttpRequest' });
+    const req = starSession.request({ ':path': p, 'user-agent': UA_VERO, 'accept-language': 'it-IT', 'x-requested-with': 'XMLHttpRequest' });
     let status = 0, location = '', body = '';
     req.setEncoding('utf8');
     req.setTimeout(15000, () => req.destroy(new Error('Star Comics non risponde')));
