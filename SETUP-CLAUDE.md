@@ -4,9 +4,18 @@
 > [Procedura di setup](#procedura-di-setup) dall'inizio, un passo alla volta, verificando ogni
 > risultato prima di andare avanti. I passi segnati con 👤 li deve fare l'utente nel browser:
 > guidalo e aspetta che ti confermi. Parla in italiano.
-> I percorsi sono relativi alla cartella che contiene questo file (`nuova-scheda\`), che comprende anche
-> il server locale in `nuova-scheda\server\`. Sul PC di casa il percorso completo sarà diverso da quello di lavoro:
+> I percorsi sono relativi alla cartella che contiene questo file (`nuova-scheda\`) e alla cartella
+> sorella `Oroscopo web 2.0\`. Sul PC di casa il percorso completo sarà diverso da quello di lavoro:
 > ricavalo, non copiarlo da qui.
+
+> **Versione di casa (28/11/2026), vale più del resto del file:**
+> - Il server non è più in `Oroscopo web 2.0`: è dentro questa cartella, in `server\` (`server.js` per l'oroscopo, `manga.js` per J-POP, Star Comics e Dynit).
+>   Stessi endpoint, porta 3000, nessuna dipendenza npm. Per avviarlo usa `server\avvia-server.vbs`, da copiare in Esecuzione automatica (`shell:startup`).
+> - Non modificare altri progetti, nemmeno `Zodiac Online 2.0`, l'app dell'oroscopo: è solo un riferimento.
+> - Oroscopo (25/12/2026): onlyoroscopo.com non è più WordPress, l'API `wp-json` non esiste più. `server.js` legge la pagina del segno e ne estrae i dati dallo script in fondo.
+>   Endpoint: `/api/oroscopo?segno=cancro`. L'app Vercel non è più usata come riserva dei dati, ma il link della card deve portare lì (scelta dell'utente).
+> - Jira e orari di lavoro sono stati tolti. La barra mostra la giornata 00-24.
+> - Dynit passa da `curl.exe`, perché Cloudflare blocca fetch di Node. J-POP passa da fetch di Node, perché Cloudflare blocca curl.
 
 ---
 
@@ -33,8 +42,8 @@ Il riquadro "Appunti" è stato tolto apposta: l'utente usa il Blocco note. Lo st
 | `nuova-scheda\manifest.json` | Manifest MV3, versione 1.3.2. `chrome_url_overrides.newtab = index.html`, permesso `geolocation` |
 | `nuova-scheda\index.html`, `app.js` | Pagina e logica (MV3: niente script inline né `onclick=` nell'HTML) |
 | `nuova-scheda\stile-appunti.html` | Solo riferimento di stile, non usato dalla pagina |
-| `nuova-scheda\server\` | **Server locale Node** su `http://localhost:3000`: serve oroscopo e manga. Node ≥ 18, **nessuna dipendenza npm** |
-| `nuova-scheda\server\data\` | Cache rigenerabili: `jpop-cache.json`, `editori-cache.json`, `latest.json` e un file al giorno |
+| `Oroscopo web 2.0\` | **Server locale Node** su `http://localhost:3000`: serve oroscopo e manga. Node ≥ 18, **nessuna dipendenza npm** |
+| `Oroscopo web 2.0\data\` | Cache rigenerabili: `jpop-cache.json`, `editori-cache.json`, `latest.json` e un file al giorno |
 | Esecuzione automatica: `nuova-scheda-server.vbs` | Avvia il server nascosto all'accesso a Windows |
 
 Endpoint del server usati dalla scheda:
@@ -66,15 +75,15 @@ Tutto sta nel `localStorage` dell'estensione con il prefisso `ns.`:
 | `ns.mig.*` | Migrazioni una tantum |
 
 **I dati non viaggiano con i file**: un'estensione installata su un nuovo PC parte vuota, con i link predefiniti.
-Per portarli c'è il backup facoltativo `ns-backup.json`: vedi il passo 4 per l'import, e l'Appendice per l'export dal PC di lavoro.
+Per portarli c'è il backup facoltativo `ns-backup.json`: vedi il passo 5 per l'import, e l'Appendice per l'export dal PC di lavoro.
 
 ---
 
 ## Procedura di setup
 
 ### 1. Controlli preliminari
-1. Verifica che dentro `nuova-scheda` ci sia la cartella `server` con `server.js`, `jpop.js` ed `editori.js`.
-   Se manca, oroscopo e manga non funzionano: chiedi all'utente di copiarla.
+1. Verifica che ci siano tutte e due le cartelle, `nuova-scheda` e `Oroscopo web 2.0`.
+   Se manca il server, oroscopo e manga non funzionano: chiedi all'utente di copiarla.
 2. Se le cartelle arrivano da zip, mail o cloud, togli il blocco "scaricato da Internet":
    `Get-ChildItem -Recurse <cartella> | Unblock-File`.
 3. Verifica che Brave sia installato. Se l'utente usa un altro browser Chromium, la procedura è la stessa: `chrome://extensions`, `edge://extensions`.
@@ -83,26 +92,18 @@ Per portarli c'è il backup facoltativo `ns-backup.json`: vedi il passo 4 per l'
    Python non serve e sul PC di lavoro non c'era.
 
 ### 2. Server locale (oroscopo e manga)
-1. Avvialo per prova: `Start-Process -WindowStyle Hidden -FilePath <node.exe> -ArgumentList 'server.js' -WorkingDirectory '<percorso>\nuova-scheda\server'`.
+1. Avvialo per prova: `Start-Process -WindowStyle Hidden -FilePath <node.exe> -ArgumentList 'server.js' -WorkingDirectory '<percorso>\Oroscopo web 2.0'`.
 2. Controlla che risponda: `Invoke-WebRequest http://localhost:3000/api/oroscopo -UseBasicParsing` deve dare 200 con JSON.
    Se la porta 3000 è occupata, trova il processo e chiedi all'utente come procedere. La porta è fissa anche in `manifest.json` e in `app.js`.
 3. Avvio automatico: crea `nuova-scheda-server.vbs` nella cartella Esecuzione automatica, che si trova con `[Environment]::GetFolderPath('Startup')`.
    Usa i percorsi **di questo PC**:
    ```vbs
-   ' Tiene acceso il server (:3000) della nuova scheda: se si ferma, lo riavvia
+   ' Avvia in background il server dell'oroscopo (:3000) usato dalla nuova scheda
    Set sh = CreateObject("WScript.Shell")
-   sh.CurrentDirectory = "<percorso completo>\nuova-scheda\server"
-   Do
-     started = Timer
-     sh.Run "cmd /c """"<percorso completo di node.exe>"" server.js >> data\server.log 2>&1""", 0, True
-     If Abs(Timer - started) < 3 Then
-       WScript.Sleep 60000
-     Else
-       WScript.Sleep 10000
-     End If
-   Loop
+   sh.CurrentDirectory = "<percorso completo>\Oroscopo web 2.0"
+   sh.Run """<percorso completo di node.exe>"" server.js", 0, False
    ```
-   Prima di eseguirlo, ferma il server avviato al punto 1 (processo `node.exe` con `server.js` nella riga di comando). Poi lancialo con `wscript "<vbs>"` (resta acceso in background) e verifica di nuovo con la richiesta a `/api/oroscopo`.
+   Prima di eseguirlo, ferma il server avviato al punto 1 (processo `node.exe` con `server.js` nella riga di comando). Poi verifica con `cscript //nologo "<vbs>"` e di nuovo con la richiesta a `/api/oroscopo`.
 4. La prima ricerca dei manga J-POP scarica il catalogo, che richiede circa 2 minuti, poi resta in cache 24 ore.
    Se `data\jpop-cache.json` è stato copiato insieme alla cartella, la ricerca è subito veloce.
    **Non** fare ricerche a raffica su j-pop.it: risponde 429.
@@ -117,7 +118,10 @@ Per portarli c'è il backup facoltativo `ns-backup.json`: vedi il passo 4 per l'
    È una funzione di Brave e la pagina non può rimuoverlo. In alternativa: `brave://flags`, cerca "footer".
 6. Alla prima apertura il browser chiede la posizione per il meteo: va concessa. In alternativa si scrive la città nelle impostazioni.
 
-### 4. Dati (facoltativo)
+### 4. Jira
+Versione di casa (dal 27/11/2026): la card Jira e gli orari di lavoro sono stati tolti. La barra in alto mostra la giornata intera, da 00:00 a 24:00. Salta questo passo.
+
+### 5. Dati (facoltativo)
 Se nella cartella c'è `ns-backup.json`, esportato dal PC di lavoro come spiegato nell'Appendice:
 👤 l'utente apre una nuova scheda, poi F12 → Console, e incolla questo comando sostituendo `<JSON>` con il contenuto del file:
 ```js
@@ -125,7 +129,7 @@ Object.entries(<JSON>).forEach(([k, v]) => localStorage.setItem(k, v)); location
 ```
 Il JSON contiene stringhe già serializzate: vanno salvate così come sono.
 
-### 5. Verifica finale
+### 6. Verifica finale
 Chiedi all'utente di confermare che vede:
 - orologio e barra della giornata
 - meteo
@@ -182,7 +186,7 @@ copy(JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([k])
 ```
 Poi salva quello che è stato copiato negli appunti in `nuova-scheda\ns-backup.json` e porta la cartella a casa.
 
-## Aggiornamento del 22/12/2026
-- Un solo progetto: il server, prima nella cartella separata "Oroscopo web 2.0", ora sta in `nuova-scheda\server\`.
-- `server.js` era andato perso: è stato ricomposto dal repo GitHub Zodiac-Online-2.0 (oroscopo) e dal codice in `ANIME-MANGA-HANDOFF.md` (manga).
-- Per fermare il server va chiuso prima `wscript.exe` (che lo riavvia), poi `node.exe`.
+## Due versioni, due rami (25/12/2026)
+- `lavoro`: versione del PC di lavoro (orari di lavoro, pausa pranzo, weekend). Va lasciata com'è: si portano solo le correzioni tecniche.
+- `main`: versione del PC di casa. **Non unire i due rami** (niente merge): si copiano solo le singole correzioni.
+- Sul PC di lavoro, la prima volta: `git fetch`, poi `git switch lavoro`. Da lì in poi basta `git pull`.

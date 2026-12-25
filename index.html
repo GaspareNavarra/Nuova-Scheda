@@ -13,6 +13,7 @@
     --paper: #f4f1ec; --paper-deep: #ece2d6; --surface: #fbf9f6; --sunk: #ebe6de;
     --ink: #1f1d1a; --muted: #77716a; --line: #e3ddd4;
     --accent: #d9622b; --accent-soft: #f6dccd; --on-accent: #fff;
+    --moon: #6f8fc4;
     --display: "Bricolage Grotesque", "Segoe UI", sans-serif;
     --body: "Geist", "Segoe UI", system-ui, sans-serif;
   }
@@ -21,6 +22,7 @@
       --paper: #141312; --paper-deep: #1f1612; --surface: #1c1a19; --sunk: #242120;
       --ink: #efebe5; --muted: #9a938a; --line: #2f2c29;
       --accent: #f08a4b; --accent-soft: #3a261b; --on-accent: #1a0f08;
+      --moon: #c4d3f0;
     }
   }
   * { box-sizing: border-box; }
@@ -29,14 +31,36 @@
     margin: 0; min-height: 100vh; background: var(--paper); color: var(--ink);
     font: 15px/1.5 var(--body);
     --sun-x: 10%; --sun-y: 15%; --sun-a: 10%;
+    --moon-x: 10%; --moon-y: 15%; --moon-a: 0%; --stars: 0;
   }
-  /* Cielo della giornata: il bagliore segue la linea del lavoro (posizione aggiornata da app.js) */
+  /* Cielo: di giorno il sole (caldo, color accento), di notte la luna (fredda) con qualche stella.
+     Posizioni e intensità le aggiorna app.js in base ad alba e tramonto veri. */
   body::before {
     content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
     background:
       radial-gradient(55% 60% at var(--sun-x) var(--sun-y), color-mix(in srgb, var(--accent) var(--sun-a), transparent), transparent 72%),
+      radial-gradient(9% 12% at var(--moon-x) var(--moon-y), color-mix(in srgb, var(--moon) calc(var(--moon-a) * 2.2), transparent), transparent 100%),
+      radial-gradient(42% 48% at var(--moon-x) var(--moon-y), color-mix(in srgb, var(--moon) var(--moon-a), transparent), transparent 72%),
       radial-gradient(70% 50% at 50% 115%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%),
       linear-gradient(180deg, var(--paper) 0%, var(--paper-deep) 100%);
+  }
+  body::after {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    opacity: calc(var(--stars) * .55); transition: opacity 2s;
+    background:
+      radial-gradient(1.6px 1.6px at 12% 22%, var(--moon), transparent),
+      radial-gradient(1.2px 1.2px at 23% 8%, var(--moon), transparent),
+      radial-gradient(1.8px 1.8px at 37% 17%, var(--moon), transparent),
+      radial-gradient(1.2px 1.2px at 48% 6%, var(--moon), transparent),
+      radial-gradient(1.5px 1.5px at 61% 24%, var(--moon), transparent),
+      radial-gradient(1.2px 1.2px at 72% 11%, var(--moon), transparent),
+      radial-gradient(1.7px 1.7px at 84% 19%, var(--moon), transparent),
+      radial-gradient(1.2px 1.2px at 93% 7%, var(--moon), transparent),
+      radial-gradient(1.4px 1.4px at 6% 41%, var(--moon), transparent),
+      radial-gradient(1.2px 1.2px at 30% 36%, var(--moon), transparent),
+      radial-gradient(1.4px 1.4px at 55% 39%, var(--moon), transparent),
+      radial-gradient(1.2px 1.2px at 79% 34%, var(--moon), transparent),
+      radial-gradient(1.5px 1.5px at 96% 45%, var(--moon), transparent);
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* Barre di scorrimento nascoste ovunque: lo scorrimento con rotella e touchpad resta */
@@ -70,9 +94,7 @@
   .timeline { grid-column: 1 / -1; margin-top: 22px; }
   .track { position: relative; height: 14px; border-radius: 99px; background: var(--sunk); overflow: hidden; }
   .fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 99px; transition: width .6s ease; }
-  .lunch { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in srgb, var(--paper) 55%, transparent) 4px 7px); }
   .ticks { display: flex; justify-content: space-between; margin-top: 8px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; position: relative; }
-  .ticks .lunch-label { position: absolute; transform: translateX(-50%); }
 
   /* ---------- Ricerca + link ---------- */
   .search { margin: 40px 0 18px; position: relative; }
@@ -104,6 +126,9 @@
   .horo-band .sign { color: var(--accent); font-weight: 600; text-transform: capitalize; font-size: 14px; }
   .horo-band .word { margin-top: 4px; font-size: 40px; }
   .horo-band .horo-text { max-height: none; font-size: 15px; line-height: 1.6; max-width: 75ch; }
+  .horo-band .vote { margin-top: 8px; font-size: 14px; }
+  .horo-band .vote b { color: var(--accent); font-size: 18px; }
+  .horo-extra { margin: 8px 0 0; font-size: 14px; line-height: 1.5; max-width: 75ch; }
   .horo-band .muted a { color: var(--accent); }
   @media (max-width: 700px) { .horo-grid { grid-template-columns: 1fr; } }
 
@@ -151,7 +176,6 @@
   .txt:focus { border-color: var(--accent); }
   .btn { border: 0; border-radius: 12px; padding: 9px 16px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
 
-  .count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 99px; background: var(--sunk); color: var(--muted); font-size: 12px; display: inline-grid; place-content: center; }
 
   /* Anime e manga in uscita */
   .releases { margin-top: 16px; }
@@ -331,12 +355,12 @@
     <div class="greet"><span id="hello"></span> <span class="date" id="date"></span></div>
     <div class="clock" id="clock" aria-live="off">--:--</div>
     <div class="hero-side">
-      <div class="left" id="workLeft"></div>
-      <div class="weekend" id="weekend"></div>
+      <div class="left" id="dayLeft"></div>
+      <div class="weekend" id="dayPct"></div>
     </div>
     <div class="timeline" aria-hidden="true">
-      <div class="track"><div class="fill" id="workBar"></div><div class="lunch" id="lunchBlock"></div></div>
-      <div class="ticks"><span id="tStart"></span><span class="lunch-label" id="tLunch">pranzo</span><span id="tEnd"></span></div>
+      <div class="track"><div class="fill" id="dayBar"></div></div>
+      <div class="ticks"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
     </div>
   </section>
 
@@ -416,14 +440,6 @@
   <form method="dialog">
     <h3>Impostazioni</h3>
     <label for="sName">Il tuo nome</label><input class="txt" id="sName">
-    <div class="row">
-      <div style="flex:1"><label for="sStart">Inizio lavoro</label><input class="txt" type="time" id="sStart"></div>
-      <div style="flex:1"><label for="sEnd">Fine lavoro</label><input class="txt" type="time" id="sEnd"></div>
-    </div>
-    <div class="row">
-      <div style="flex:1"><label for="sLunchAt">Pausa pranzo alle</label><input class="txt" type="time" id="sLunchAt"></div>
-      <div style="flex:1"><label for="sLunch">Durata (minuti)</label><input class="txt" type="number" min="0" id="sLunch"></div>
-    </div>
     <label for="sSign">Segno zodiacale</label><select class="txt" id="sSign"></select>
     <label for="sCity">Città per il meteo (vuota = posizione automatica)</label><input class="txt" id="sCity" placeholder="es. Palermo">
     <label for="sAccent">Colore principale</label>

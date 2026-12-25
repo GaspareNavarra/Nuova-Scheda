@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Nuova scheda personale",
-  "version": "1.3.2",
-  "description": "Orologio, giornata di lavoro, link, da fare, meteo e oroscopo in ogni nuova scheda.",
+  "version": "1.4.0",
+  "description": "Orologio, barra della giornata, link, da fare, meteo, oroscopo, anime e manga in ogni nuova scheda.",
   "chrome_url_overrides": { "newtab": "index.html" },
   "permissions": ["geolocation"],
   "host_permissions": [

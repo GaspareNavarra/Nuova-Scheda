@@ -26,25 +26,16 @@ const store = {
 };
 const SIGNS = ['ariete','toro','gemelli','cancro','leone','vergine','bilancia','scorpione','sagittario','capricorno','acquario','pesci'];
 const DEFAULT_LINKS = [
+  { name: 'Jira', url: 'https://www.atlassian.com/software/jira', group: 'Lavoro' },
   { name: 'GitHub', url: 'https://github.com', group: 'Lavoro' },
   { name: 'Claude', url: 'https://claude.ai', group: 'Lavoro' },
   { name: 'Gmail', url: 'https://mail.google.com', group: 'Personale' },
   { name: 'YouTube', url: 'https://youtube.com', group: 'Personale' },
 ];
-let cfg = Object.assign({ name: '', start: '09:00', end: '18:00', lunchAt: '13:00', lunch: 60, sign: 'cancro', city: '', accent: '' }, store.get('cfg', {}));
+let cfg = Object.assign({ name: '', sign: 'cancro', city: '', accent: '' }, store.get('cfg', {}));
 
 /* ---- Orologio e giornata ---- */
-const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
-const fmtDur = min => { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m} min`; };
-function layoutTimeline() {
-  const s = toMin(cfg.start), e = toMin(cfg.end), l = toMin(cfg.lunchAt);
-  const pos = m => Math.min(100, Math.max(0, (m - s) / (e - s) * 100));
-  const lb = $('lunchBlock');
-  lb.style.left = pos(l) + '%'; lb.style.width = (pos(l + cfg.lunch) - pos(l)) + '%';
-  lb.style.display = cfg.lunch ? '' : 'none';
-  $('tLunch').style.left = pos(l + cfg.lunch / 2) + '%'; $('tLunch').style.display = cfg.lunch ? '' : 'none';
-  $('tStart').textContent = cfg.start; $('tEnd').textContent = cfg.end;
-}
+const fmtDur = min => { const h = Math.floor(min / 60), m = Math.floor(min % 60); return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m} min`; };
 function tick() {
   const now = new Date(), h = now.getHours();
   const hh = String(h).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
@@ -53,30 +44,35 @@ function tick() {
   const saluto = h < 5 ? 'Buonanotte' : h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera';
   $('hello').textContent = (cfg.name ? `${saluto}, ${cfg.name}.` : `${saluto}.`) + ' Oggi è';
 
-  const day = now.getDay(), weekday = day >= 1 && day <= 5;
+  // Barra della giornata intera, da mezzanotte a mezzanotte
   const cur = h * 60 + now.getMinutes() + now.getSeconds() / 60;
-  const s = toMin(cfg.start), e = toMin(cfg.end);
-  let pct = 0;
-  if (!weekday) { $('workLeft').textContent = 'Oggi niente lavoro'; pct = 100; }
-  else if (cur < s) { $('workLeft').textContent = `Si inizia tra ${fmtDur(s - cur)}`; }
-  else if (cur >= e) { $('workLeft').textContent = 'Giornata finita, stacca'; pct = 100; }
-  else { pct = (cur - s) / (e - s) * 100; $('workLeft').textContent = `Mancano ${fmtDur(e - cur)}`; }
-  $('workBar').style.width = pct + '%';
+  const pct = cur / 1440 * 100;
+  $('dayBar').style.width = pct + '%';
+  $('dayLeft').textContent = `Mancano ${fmtDur(1440 - cur)} a mezzanotte`;
+  $('dayPct').textContent = `${Math.floor(pct)}% della giornata`;
 
-  // Cielo: il bagliore fa un arco da sinistra a destra durante l'orario di lavoro
-  const working = weekday && cur >= s && cur < e;
-  const p = working ? pct / 100 : (weekday && cur < s ? 0 : 1);
-  const bs = document.body.style;
-  bs.setProperty('--sun-x', (8 + p * 84) + '%');
-  bs.setProperty('--sun-y', (18 - Math.sin(Math.PI * p) * 30) + '%');
-  bs.setProperty('--sun-a', working ? '24%' : '9%');
-
-  const fri = new Date(now); fri.setDate(now.getDate() + ((5 - day + 7) % 7)); fri.setHours(...cfg.end.split(':').map(Number), 0, 0);
-  if (!weekday || (day === 5 && cur >= e)) $('weekend').textContent = 'Buon weekend';
-  else { const ms = fri - now, d = Math.floor(ms / 864e5), rest = (ms % 864e5) / 6e4;
-    $('weekend').textContent = day === 5 ? 'Il weekend è oggi pomeriggio' : `Al weekend: ${d ? d + (d === 1 ? ' giorno e ' : ' giorni e ') : ''}${fmtDur(rest)}`; }
+  sky(cur);
 }
-layoutTimeline(); tick(); setInterval(tick, 1000);
+// Cielo: di giorno il sole fa un arco da sinistra a destra tra alba e tramonto, di notte lo fa la luna.
+// Alba e tramonto veri arrivano dal meteo (Open-Meteo); senza, si usano le 7 e le 21.
+function sky(cur) {
+  const sun = store.get('sun', null), fresh = sun && Date.now() - new Date(sun.day + 'T12:00') < 3 * 864e5;
+  const rise = fresh ? sun.rise : 420, set = fresh ? sun.set : 1260, riseNext = (fresh ? sun.riseNext : 420) + 1440;
+  const clamp = x => Math.min(1, Math.max(0, x));
+  // quanto è "giorno": 0 di notte, 1 di giorno, passaggio graduale di mezz'ora attorno ad alba e tramonto
+  const day = Math.min(clamp((cur - rise + 15) / 30), clamp((set + 15 - cur) / 30));
+  const p = clamp((cur - rise) / (set - rise)); // arco del sole
+  const n = cur >= set ? (cur - set) / (riseNext - set) : (cur + 1440 - set) / (riseNext - set); // arco della luna (dopo mezzanotte continua)
+  const q = clamp(cur >= rise && cur < set ? (cur < (rise + set) / 2 ? 1 : 0) : n);
+  const arcX = t => (8 + t * 84) + '%', arcY = t => (18 - Math.sin(Math.PI * t) * 30) + '%';
+  const bs = document.body.style;
+  bs.setProperty('--sun-x', arcX(p)); bs.setProperty('--sun-y', arcY(p));
+  bs.setProperty('--sun-a', (24 * day).toFixed(1) + '%');
+  bs.setProperty('--moon-x', arcX(q)); bs.setProperty('--moon-y', arcY(q));
+  bs.setProperty('--moon-a', (16 * (1 - day)).toFixed(1) + '%');
+  bs.setProperty('--stars', (1 - day).toFixed(2));
+}
+tick(); setInterval(tick, 1000);
 
 /* ---- Link ---- */
 let links = store.get('links', DEFAULT_LINKS);
@@ -212,7 +208,10 @@ async function coords() {
 async function loadWeather() {
   try {
     const g = await coords();
-    const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&current=temperature_2m,apparent_temperature,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4`).then(r => r.json());
+    const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&current=temperature_2m,apparent_temperature,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=4`).then(r => r.json());
+    // alba e tramonto di oggi (e alba di domani) per il cielo: "2026-11-29T07:02" -> minuti dalla mezzanotte
+    const hm = iso => { const [h, m] = iso.slice(11, 16).split(':').map(Number); return h * 60 + m; };
+    if (w.daily.sunrise?.[1]) store.set('sun', { day: w.daily.time[0], rise: hm(w.daily.sunrise[0]), set: hm(w.daily.sunset[0]), riseNext: hm(w.daily.sunrise[1]) });
     const [ico, txt] = WMO(w.current.weather_code);
     $('wPlace').textContent = g.place || '';
     const days = w.daily.time.slice(1).map((d, i) => `<div><b>${new Date(d).toLocaleDateString('it-IT', { weekday: 'short' })}</b><br>${WMO(w.daily.weather_code[i + 1])[0]}<br>${Math.round(w.daily.temperature_2m_max[i + 1])}° <span class="muted">${Math.round(w.daily.temperature_2m_min[i + 1])}°</span></div>`).join('');
@@ -228,36 +227,32 @@ async function loadWeather() {
 }
 loadWeather();
 
-/* ---- Oroscopo: prima il server locale (localhost:3000), poi la versione online come riserva ---- */
-const HORO_APP = 'https://zodiac-online-20.vercel.app';
-const HORO_SOURCES = ['http://localhost:3000/api/oroscopo', HORO_APP + '/api/oroscopo'];
-async function fetchHoro() {
-  for (const url of HORO_SOURCES) {
-    try { const r = await fetch(url); if (r.ok) return await r.json(); } catch {}
-  }
-  throw new Error('nessuna fonte');
-}
+/* ---- Oroscopo di oggi, dal server locale (legge onlyoroscopo.com) ---- */
+// 127.0.0.1 e non localhost: se è acceso anche Zodiac Online 2.0 sulla 3000, localhost risponde lui
+const LOCAL = 'http://127.0.0.1:3000';
+const cap = s => s[0].toUpperCase() + s.slice(1);
 async function loadHoro() {
+  const page = 'https://zodiac-online-20.vercel.app/';
   try {
-    const d = await fetchHoro();
-    const s = d.signs?.[cfg.sign];
-    if (!s) throw 0;
-    const dots = n => '<span class="dots">' + Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + '</span>';
+    const r = await fetch(LOCAL + '/api/oroscopo?segno=' + cfg.sign);
+    if (!r.ok) throw 0;
+    const s = await r.json();
+    const dots = n => `<span class="dots" role="img" aria-label="${n} su 5">` + Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + '</span>';
+    const vote = s.vote && String(s.vote).replace('.5', '½'); // 8.5 -> 8½
+    const ratings = Object.entries(s.ratings).filter(([, n]) => n !== null).map(([k, n]) => `<span>${cap(k)}</span>${dots(n)}`).join('');
+    const aff = Object.entries(s.affinity || {}).filter(([, v]) => v).map(([k, v]) => `${esc(k)} <b>${esc(cap(v))}</b>`).join(', ');
     fill($('horo'), `<div>
         <div class="sign">${esc(s.sign)}, ${esc(s.day.toLowerCase())}</div>
-        <div class="word">${esc(s.word)}</div>
-        <div class="ratings"><span>Amore</span>${dots(s.ratings.amore)}<span>Soldi</span>${dots(s.ratings.soldi)}<span>Fortuna</span>${dots(s.ratings.fortuna)}</div>
+        ${s.word ? `<div class="word">${esc(s.word)}</div>` : ''}
+        ${vote ? `<div class="vote">Voto <b>${esc(vote)}</b>${s.rank ? `, ${esc(s.rank)}° segno di oggi` : ''}</div>` : ''}
+        <div class="ratings">${ratings}</div>
       </div>
       <div><div class="horo-text">${esc(s.text)}</div>
-        <a class="link-btn" style="display:inline-block;margin-top:8px" href="${HORO_APP}/" target="_blank">Apri l'app dell'oroscopo</a></div>`, 'horo-grid');
-    loadHoro.tries = 0;
+        ${s.advice ? `<p class="horo-extra"><b>Il consiglio:</b> ${esc(s.advice)}</p>` : ''}
+        ${aff ? `<p class="horo-extra">Affinità: ${aff}</p>` : ''}
+        <a class="link-btn" style="display:inline-block;margin-top:8px" href="${page}" target="_blank">Apri l'app dell'oroscopo</a></div>`, 'horo-grid');
   } catch {
-    // Subito dopo l'accensione il server locale può non essere ancora partito: si riprova da soli
-    const retry = (loadHoro.tries = (loadHoro.tries || 0) + 1) <= 40;
-    if (retry) setTimeout(loadHoro, 15000);
-    fill($('horo'), `<span>${retry ? "L'oroscopo non risponde ancora: il server sul PC si sta avviando, riprovo da solo tra pochi secondi."
-      : "L'oroscopo non è raggiungibile. Il server sul PC sembra spento."} <a href="${HORO_APP}/" target="_blank">Apri l'app</a>.</span>`, 'muted');
-    return;
+    fill($('horo'), `<span>L'oroscopo non è raggiungibile. Avvia il server con <code>avvia-server.vbs</code> nella cartella “nuova-scheda\\server” o <a href="${page}" target="_blank">apri l'app</a>.</span>`, 'muted');
   }
 }
 loadHoro();
@@ -279,7 +274,6 @@ const anilist = (query, variables) => fetch('https://graphql.anilist.co', {
 }).then(r => r.json()).then(j => { if (j.errors) throw new Error(j.errors[0].message); return j.data; });
 
 // Volumi italiani J-POP: passano dal server locale dell'oroscopo (legge il negozio j-pop.it)
-const LOCAL = 'http://localhost:3000';
 const jp = path => fetch(LOCAL + '/api/manga' + path) // J-POP, Star Comics e Dynit
   .catch(() => { throw new Error('server locale spento'); })
   .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'J-POP ' + r.status); return j; });
@@ -329,7 +323,8 @@ const REL = {
     empty: 'Nessun manga seguito. Aggiungi con + le serie che leggi (J-POP, Star Comics, Dynit).',
     async search(q) { return jp('/search?q=' + encodeURIComponent(q)); },
     // Una richiesta per editore: i risultati veloci (J-POP, Star) arrivano prima di Dynit, che è lento
-    parts: q => ['jpop', 'star', 'dynit'].map(src => jp(`/search?src=${src}&q=${encodeURIComponent(q)}`).catch(() => [])),
+    parts: q => [['jpop', 'J-POP'], ['star', 'Star Comics'], ['dynit', 'Dynit']].map(([src, name]) =>
+      jp(`/search?src=${src}&q=${encodeURIComponent(q)}`).catch(() => Object.assign([], { failed: name }))),
     async load(saved) {
       const out = [];
       await Promise.all(saved.map(async s => { // tutte insieme: Dynit risponde in qualche secondo
@@ -388,7 +383,6 @@ async function migrateToJpop() {
   }
   store.set('rel.manga', next); store.set('mig.jpop', true);
 }
-let relOwnT;
 async function relLoad(kind) {
   if (kind === 'manga') { try { await migrateToJpop(); } catch {} }
   const saved = store.get('rel.' + kind, []);
@@ -399,17 +393,8 @@ async function relLoad(kind) {
     const items = await REL[kind].load(saved);
     store.set('relLast.' + kind, { ids: saved.map(s => s.id).join('|'), items });
     relRender(kind, items);
-    relLoad.tries = 0;
   }
-  catch {
-    if (kind === 'anime') return relRender(kind, null, 'AniList non risponde. Riprova più tardi.');
-    // Il server locale può essere ancora in avvio (subito dopo l'accensione): si riprova da soli ogni 15 secondi
-    const retry = (relLoad.tries = (relLoad.tries || 0) + 1) <= 40;
-    if (retry) setTimeout(() => relLoad('manga'), 15000);
-    // se c'è già una lista (anche dell'ultima volta) la si lascia, invece di sostituirla con l'errore
-    if (!$(REL.manga.list).querySelector('.rel-item'))
-      relRender(kind, null, retry ? 'Il server sul PC si sta avviando: carico i manga tra pochi secondi.' : 'Manga non disponibili: il server sul PC sembra spento.');
-  }
+  catch { relRender(kind, null, kind === 'anime' ? 'AniList non risponde. Riprova più tardi.' : "Manga non disponibili: il server della scheda sul PC è spento. Avvialo con avvia-server.vbs nella cartella “nuova-scheda\\server”."); }
 }
 document.querySelectorAll('.rel-col').forEach(col => {
   const kind = col.dataset.kind, box = col.querySelector('.rel-search'), input = box.querySelector('input'),
@@ -442,11 +427,12 @@ document.querySelectorAll('.rel-col').forEach(col => {
         const got = parts.map(() => null);
         const draw = () => {
           if (id !== req) return;
-          const found = got.flatMap(g => g || []), pending = got.some(g => g === null);
+          const found = got.flatMap(g => g || []), pending = got.some(g => g === null), failed = got.filter(g => g?.failed).map(g => g.failed);
           const focused = document.activeElement && results.contains(document.activeElement) ? +document.activeElement.dataset.i : -1;
           results.innerHTML = found.map((f, i) => `<li><button data-i="${i}"><img class="cover" alt="" src="${esc(f.cover || '')}">
             <span class="rel-info"><span class="rel-title">${esc(f.title)}</span><span class="rel-when">${esc(f.sub)}</span></span></button></li>`).join('')
             + (pending ? (found.length ? '<li class="muted pending">Cerco anche negli altri editori…</li>' : skelRows(3))
+              : failed.length ? `<li class="muted">${failed.join(' e ')} non ${failed.length > 1 ? 'rispondono' : 'risponde'} ora: riprova tra poco.</li>`
               : found.length ? '' : '<li class="muted">Nessun risultato. Prova con il titolo originale o in inglese.</li>');
           results.querySelectorAll('img.cover').forEach(img => img.onerror = () => { img.removeAttribute('src'); });
           results.querySelectorAll('button').forEach(b => b.onclick = () => {
@@ -479,9 +465,8 @@ document.querySelectorAll('.rel-col').forEach(col => {
       if (!s) return;
       s.owned = own.dataset.own === 'set' ? +box.dataset.last : Math.max(0, Math.min(+box.dataset.max, (s.owned ?? +box.dataset.last) + +own.dataset.own));
       store.set('rel.' + kind, saved);
-      // subito il numero nuovo (che "salta", così si vede che ha preso il clic), poi si ricalcola il resto con i dati dell'editore
-      box.innerHTML = `Ho fino al vol. <button type="button" data-own="-1" aria-label="Un volume in meno">−</button><b class="bump">${s.owned}</b><button type="button" data-own="1" aria-label="Un volume in più">+</button>`;
-      clearTimeout(relOwnT); relOwnT = setTimeout(() => relLoad(kind), 600); // clic rapidi su + o −: un solo ricaricamento
+      // il numero "salta" appena cambia, così si vede che ha preso il clic
+      relLoad(kind).then(() => $(REL[kind].list).querySelector(`.rel-own[data-id="${CSS.escape(String(s.id))}"] b`)?.classList.add('bump'));
       return;
     }
     const del = e.target.closest('.rel-del'); if (!del) return;
@@ -542,16 +527,13 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appl
 applyAccent(cfg.accent);
 
 $('openSettings').onclick = () => {
-  $('sName').value = cfg.name; $('sStart').value = cfg.start; $('sEnd').value = cfg.end; $('sLunchAt').value = cfg.lunchAt;
-  $('sLunch').value = cfg.lunch; $('sSign').value = cfg.sign; $('sCity').value = cfg.city;
+  $('sName').value = cfg.name; $('sSign').value = cfg.sign; $('sCity').value = cfg.city;
   draftAccent = cfg.accent; markSwatch(cfg.accent);
   $('settings').returnValue = '';
   $('settings').showModal();
 };
 $('sSave').onclick = () => {
   const cityChanged = cfg.city !== $('sCity').value.trim();
-  cfg = { name: $('sName').value.trim(), start: $('sStart').value || '09:00', end: $('sEnd').value || '18:00',
-          lunchAt: $('sLunchAt').value || '13:00', lunch: Math.max(0, +$('sLunch').value || 0),
-          sign: $('sSign').value, city: $('sCity').value.trim(), accent: draftAccent };
-  store.set('cfg', cfg); layoutTimeline(); tick(); loadHoro(); if (cityChanged) loadWeather();
+  cfg = { name: $('sName').value.trim(), sign: $('sSign').value, city: $('sCity').value.trim(), accent: draftAccent };
+  store.set('cfg', cfg); tick(); loadHoro(); if (cityChanged) loadWeather();
 };
