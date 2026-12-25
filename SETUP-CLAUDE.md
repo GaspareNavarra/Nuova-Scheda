@@ -186,3 +186,10 @@ Poi salva quello che è stato copiato negli appunti in `nuova-scheda\ns-backup.j
 - Un solo progetto: il server, prima nella cartella separata "Oroscopo web 2.0", ora sta in `nuova-scheda\server\`.
 - `server.js` era andato perso: è stato ricomposto dal repo GitHub Zodiac-Online-2.0 (oroscopo) e dal codice in `ANIME-MANGA-HANDOFF.md` (manga).
 - Per fermare il server va chiuso prima `wscript.exe` (che lo riavvia), poi `node.exe`.
+
+## Due versioni, due rami (25/12/2026)
+- `lavoro`: versione del PC di lavoro (orari di lavoro, pausa pranzo, weekend). Va lasciata com'è: si portano solo le correzioni tecniche.
+- `main`: versione del PC di casa. **Non unire i due rami** (niente merge): si copiano solo le singole correzioni.
+- Sul PC di lavoro, la prima volta: `git fetch`, poi `git switch lavoro`. Da lì in poi basta `git pull`.
+- Correzioni portate qui il 25/12/2026: oroscopo (`server/oroscopo.js`, il sito non è più WordPress), Star Comics in HTTP/2, catalogo J-POP che aspetta dopo un 429.
+- La web app in `server/public` usa ancora la vecchia API del sito, che non esiste più: non si aggiorna.

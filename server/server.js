@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const jpop = require('./jpop');
 const editori = require('./editori');
+const oroscopo = require('./oroscopo');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -273,6 +274,14 @@ http.createServer(async (req, res) => {
     if (t && /^[A-Za-z0-9_-]{1,3000}$/.test(t)) manifest.start_url = `/?t=${t}`;
     res.writeHead(200, { 'Content-Type': MIME['.webmanifest'], 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify(manifest));
+  }
+
+  // Nuova scheda: oroscopo di oggi di un segno (vedi oroscopo.js)
+  if (url.pathname === '/api/oroscopo' && url.searchParams.has('segno')) {
+    const segno = url.searchParams.get('segno').toLowerCase();
+    if (!SIGNS.includes(segno)) return sendJson(res, 400, { error: 'Segno sconosciuto' });
+    try { return sendJson(res, 200, await oroscopo.get(segno)); }
+    catch (err) { return sendJson(res, 502, { error: err.message }); }
   }
 
   if (url.pathname === '/api/oroscopo') {

@@ -228,25 +228,18 @@ async function loadWeather() {
 }
 loadWeather();
 
-/* ---- Oroscopo: prima il server locale (localhost:3000), poi la versione online come riserva ---- */
+/* ---- Oroscopo di oggi, dal server locale (localhost:3000) ---- */
 const HORO_APP = 'https://zodiac-online-20.vercel.app';
-const HORO_SOURCES = ['http://localhost:3000/api/oroscopo', HORO_APP + '/api/oroscopo'];
-async function fetchHoro() {
-  for (const url of HORO_SOURCES) {
-    try { const r = await fetch(url); if (r.ok) return await r.json(); } catch {}
-  }
-  throw new Error('nessuna fonte');
-}
 async function loadHoro() {
   try {
-    const d = await fetchHoro();
-    const s = d.signs?.[cfg.sign];
-    if (!s) throw 0;
+    const r = await fetch('http://localhost:3000/api/oroscopo?segno=' + cfg.sign);
+    if (!r.ok) throw 0;
+    const s = await r.json();
     const dots = n => '<span class="dots">' + Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + '</span>';
     fill($('horo'), `<div>
         <div class="sign">${esc(s.sign)}, ${esc(s.day.toLowerCase())}</div>
-        <div class="word">${esc(s.word)}</div>
-        <div class="ratings"><span>Amore</span>${dots(s.ratings.amore)}<span>Soldi</span>${dots(s.ratings.soldi)}<span>Fortuna</span>${dots(s.ratings.fortuna)}</div>
+        <div class="word">${esc(s.word || '')}</div>
+        <div class="ratings"><span>Amore</span>${dots(s.ratings.amore)}<span>Lavoro</span>${dots(s.ratings.lavoro)}<span>Fortuna</span>${dots(s.ratings.fortuna)}</div>
       </div>
       <div><div class="horo-text">${esc(s.text)}</div>
         <a class="link-btn" style="display:inline-block;margin-top:8px" href="${HORO_APP}/" target="_blank">Apri l'app dell'oroscopo</a></div>`, 'horo-grid');

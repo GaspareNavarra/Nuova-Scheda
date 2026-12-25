@@ -20,13 +20,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // (es. 60 secondi) non si aspetta, si usano le date già salvate e per quel tempo non lo si interroga più.
 // Ogni richiesta ha un tempo massimo, così un sito lento non blocca la nuova scheda.
 let blockedUntil = 0;
-async function get(p) {
+// Il catalogo (patient) invece aspetta e riprende dalla stessa pagina.
+async function get(p, patient) {
   for (let attempt = 0; ; attempt++) {
+    if (patient && attempt < 10 && Date.now() < blockedUntil) await sleep(blockedUntil - Date.now() + 1000);
     if (Date.now() < blockedUntil) throw new Error('J-POP chiede di aspettare');
     const r = await fetch(BASE + p, { headers: { 'User-Agent': UA, 'Accept-Language': 'it-IT,it' }, signal: AbortSignal.timeout(10000) });
     if (r.status === 429) {
       const wait = +r.headers.get('retry-after') || 2 ** (attempt + 1);
-      if (wait > 8 || attempt >= 3) { blockedUntil = Date.now() + Math.max(wait, 30) * 1000; throw new Error('J-POP ha risposto 429'); }
+      if (wait > 8 || attempt >= 3) { blockedUntil = Date.now() + Math.max(wait, 30) * 1000; if (patient && attempt < 10) continue; throw new Error('J-POP ha risposto 429'); }
       await sleep(wait * 1000); continue;
     }
     if (!r.ok) throw new Error(`J-POP ha risposto ${r.status}`);
@@ -50,12 +52,12 @@ const seriesOf = p => { const t = (p.tags || []).find(t => /^serie:/i.test(t)); 
 let catalog = disk.catalog.length ? new Map(disk.catalog) : null, catalogAt = disk.catalogAt, loading = null;
 async function loadCatalog() {
   if (catalog && Date.now() - catalogAt < CATALOG_MS) return catalog;
-  if (loading) return loading;
+  if (loading) return catalog || loading; // vecchio ma usabile, intanto si aggiorna
   loading = (async () => {
     const all = [];
     for (let page = 1; page <= 60; page++) {
       if (page > 1) await sleep(500); // con calma, una pagina ogni mezzo secondo
-      const { products } = await (await get(`/collections/all/products.json?limit=250&page=${page}`)).json();
+      const { products } = await (await get(`/collections/all/products.json?limit=250&page=${page}`, true)).json();
       if (!products.length) break;
       for (const p of products) {
         const series = seriesOf(p);
@@ -75,7 +77,8 @@ async function loadCatalog() {
     disk.catalog = [...bySeries]; disk.catalogAt = catalogAt; saveDisk();
     return catalog;
   })().finally(() => { loading = null; });
-  return loading;
+  loading.catch(() => {});
+  return catalog || loading;
 }
 
 const small = src => src ? src.replace(/(\.\w+)(\?|$)/, '_200x$1$2') : '';

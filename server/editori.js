@@ -4,6 +4,7 @@
 // dalla pagina del volume. Dynit: API del negozio WooCommerce, che ha già la "Data di uscita" fra gli attributi.
 // Se i siti cambiano, sono da aggiornare le regex qui sotto.
 const fs = require('fs');
+const http2 = require('http2');
 const path = require('path');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) nuova-scheda-personale/1.0';
 const CACHE_FILE = path.join(__dirname, 'data', 'editori-cache.json');
@@ -19,7 +20,38 @@ const today = () => new Date().toISOString().slice(0, 10);
 const itDate = s => { const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s || ''); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null; };
 const matches = (q, title) => { const ns = ' ' + norm(title); return norm(q).split(' ').every(w => ns.includes(' ' + w)); };
 
+// Star Comics accetta solo HTTP/2 (fetch di Node usa HTTP/1.1) e chiude la connessione a chi si finge Chrome
+let starSession = null;
+function starRequest(p) {
+  if (!starSession || starSession.closed || starSession.destroyed) {
+    const s = starSession = http2.connect(STAR);
+    s.on('error', () => {}); // l'errore arriva anche alle singole richieste
+    s.on('goaway', () => { if (starSession === s) starSession = null; });
+    s.setTimeout(30000, () => s.close());
+  }
+  return new Promise((resolve, reject) => {
+    const req = starSession.request({ ':path': p, 'user-agent': 'NuovaScheda/1.0 (uso personale)', 'accept-language': 'it-IT', 'x-requested-with': 'XMLHttpRequest' });
+    let status = 0, location = '', body = '';
+    req.setEncoding('utf8');
+    req.setTimeout(15000, () => req.destroy(new Error('Star Comics non risponde')));
+    req.on('response', h => { status = h[':status']; location = h.location || ''; });
+    req.on('data', d => { body += d; });
+    req.on('error', reject);
+    req.on('close', () => (status ? resolve({ status, location, body }) : reject(new Error('Star Comics ha chiuso la connessione'))));
+  });
+}
+async function getStar(url, json) {
+  let u = new URL(url), r = await starRequest(u.pathname + u.search);
+  if (r.status >= 300 && r.status < 400 && r.location) {
+    u = new URL(r.location, url);
+    if (u.origin === STAR) r = await starRequest(u.pathname + u.search);
+  }
+  if (r.status !== 200) throw new Error(`www.starcomics.com ha risposto ${r.status}`);
+  return json ? JSON.parse(r.body) : r.body;
+}
+
 async function get(url, json) {
+  if (url.startsWith(STAR)) return getStar(url, json);
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': UA, 'Accept-Language': 'it-IT,it',
       ...(json ? { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } : { Accept: 'text/html' }) } });
