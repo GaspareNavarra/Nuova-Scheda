@@ -1,11 +1,12 @@
 // Volumi italiani J-POP Manga per la "nuova scheda".
-// Catalogo: l'elenco prodotti del negozio Shopify di J-POP (products.json), tenuto in cache 24 ore.
+// Catalogo: la sitemap del negozio Shopify di J-POP (7 richieste), tenuta in cache 24 ore. Prima era products.json,
+// che da dicembre 2026 risponde sempre 429. La sitemap non dice la serie: vedi seriesFinder.
 // Catalogo e date sono salvati anche su disco (data/jpop-cache.json), così un riavvio non riscarica tutto:
 // il negozio risponde 429 ("troppe richieste") se lo si interroga troppo spesso.
 // Data di uscita: la voce "Data pub." nella pagina del volume. Se il sito cambia, sono da aggiornare
 // le funzioni volumeOf/seriesOf e la regex di pubDate.
 const BASE = 'https://j-pop.it';
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) nuova-scheda-personale/1.0';
+const UA = 'NuovaScheda/1.0 (uso personale)'; // il negozio respinge chi si finge un browser
 const fs = require('fs');
 const path = require('path');
 const CACHE_FILE = path.join(__dirname, 'data', 'jpop-cache.json');
@@ -47,26 +48,47 @@ const saveDisk = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => {
 // Le varianti, i cofanetti e le edizioni speciali non contano come "prossimo volume"
 const isExtra = p => /variant|cut-price|cofanetto|box|bundle|limited|special|gadget|standee/i.test(p.handle + ' ' + p.title);
 const volumeOf = p => { const m = /(?:vol\.?\s*)?(\d+(?:\.\d+)?)\s*$/i.exec(p.title.trim()); return m ? parseFloat(m[1]) : null; };
-const seriesOf = p => { const t = (p.tags || []).find(t => /^serie:/i.test(t)); return t ? t.slice(6).trim() : null; };
+const decode = s => s.replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+// "CHOUJIN X VOL.14" -> "CHOUJIN X"
+const stemOf = title => title.trim().replace(/[\s\-–,:]*(?:vol\.?\s*)?\d+(?:\.\d+)?\s*$/i, '').trim();
+const nice = t => t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s\-–(/:!.])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : t;
+// Il nome della serie è anche l'id di quelle seguite, quindi non deve cambiare: vale quello del catalogo già noto
+// (stesso volume, poi stesso titolo senza numero); solo per le serie nuove si usa il titolo.
+function seriesFinder(known) {
+  const byHandle = new Map(), byStem = new Map();
+  // a parità di titolo vince la serie con più volumi (il negozio a volte scrive lo stesso nome in due modi)
+  for (const [series, vols] of [...(known || [])].sort((a, b) => a[1].length - b[1].length)) for (const v of vols) { byHandle.set(v.handle, series); byStem.set(norm(stemOf(v.title)), series); }
+  return (handle, title) => {
+    const stem = stemOf(title), key = norm(stem);
+    if (byHandle.has(handle)) return byHandle.get(handle);
+    if (!byStem.has(key)) byStem.set(key, nice(stem));
+    return byStem.get(key);
+  };
+}
+
 
 let catalog = disk.catalog.length ? new Map(disk.catalog) : null, catalogAt = disk.catalogAt, loading = null;
 async function loadCatalog() {
   if (catalog && Date.now() - catalogAt < CATALOG_MS) return catalog;
   if (loading) return catalog || loading; // vecchio ma usabile, intanto si aggiorna
   loading = (async () => {
-    const all = [];
-    for (let page = 1; page <= 60; page++) {
-      if (page > 1) await sleep(500); // con calma, una pagina ogni mezzo secondo
-      const { products } = await (await get(`/collections/all/products.json?limit=250&page=${page}`, true)).json();
-      if (!products.length) break;
-      for (const p of products) {
-        const series = seriesOf(p);
-        if (!series || isExtra(p)) continue;
-        const vol = volumeOf(p);
+    const all = [], seriesOf = seriesFinder(catalog);
+    const index = await (await get('/sitemap.xml', true)).text();
+    const maps = [...index.matchAll(/<loc>([^<]*\/sitemap_products_[^<]*)<\/loc>/g)].map(m => new URL(decode(m[1])));
+    for (const u of maps) {
+      await sleep(1200); // con calma
+      const xml = await (await get(u.pathname + u.search, true)).text();
+      for (const [, block] of xml.matchAll(/<url>([\s\S]*?)<\/url>/g)) {
+        const handle = /<loc>[^<]*\/products\/([^<]+)<\/loc>/.exec(block)?.[1];
+        const title = decode(/<image:title>([^<]*)</.exec(block)?.[1] || '').trim();
+        if (!handle || !title || isExtra({ handle, title })) continue;
+        const vol = volumeOf({ title });
         if (vol === null) continue;
-        all.push({ series, vol, handle: p.handle, title: p.title, image: p.images?.[0]?.src || '' });
+        const series = seriesOf(handle, title);
+        if (series) all.push({ series, vol, handle, title, image: decode(/<image:loc>([^<]*)</.exec(block)?.[1] || '') });
       }
     }
+    if (all.length < 100) throw new Error('sitemap di J-POP incompleta');
     const bySeries = new Map();
     for (const v of all) {
       if (!bySeries.has(v.series)) bySeries.set(v.series, []);
