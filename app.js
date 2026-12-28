@@ -230,18 +230,25 @@ loadWeather();
 
 /* ---- Oroscopo di oggi, dal server locale (localhost:3000) ---- */
 const HORO_APP = 'https://zodiac-online-20.vercel.app';
+const cap = s => s[0].toUpperCase() + s.slice(1);
 async function loadHoro() {
   try {
     const r = await fetch('http://localhost:3000/api/oroscopo?segno=' + cfg.sign);
     if (!r.ok) throw 0;
     const s = await r.json();
-    const dots = n => '<span class="dots">' + Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + '</span>';
+    const dots = n => `<span class="dots" role="img" aria-label="${n} su 5">` + Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + '</span>';
+    const vote = s.vote && String(s.vote).replace('.5', '½'); // 8.5 -> 8½
+    const ratings = Object.entries(s.ratings).filter(([, n]) => n !== null).map(([k, n]) => `<span>${cap(k)}</span>${dots(n)}`).join('');
+    const aff = Object.entries(s.affinity || {}).filter(([, v]) => v).map(([k, v]) => `${esc(k)} <b>${esc(cap(v))}</b>`).join(', ');
     fill($('horo'), `<div>
         <div class="sign">${esc(s.sign)}, ${esc(s.day.toLowerCase())}</div>
-        <div class="word">${esc(s.word || '')}</div>
-        <div class="ratings"><span>Amore</span>${dots(s.ratings.amore)}<span>Lavoro</span>${dots(s.ratings.lavoro)}<span>Fortuna</span>${dots(s.ratings.fortuna)}</div>
+        ${s.word ? `<div class="word">${esc(s.word)}</div>` : ''}
+        ${vote ? `<div class="vote">Voto <b>${esc(vote)}</b>${s.rank ? `, ${esc(s.rank)}° segno di oggi` : ''}</div>` : ''}
+        <div class="ratings">${ratings}</div>
       </div>
       <div><div class="horo-text">${esc(s.text)}</div>
+        ${s.advice ? `<p class="horo-extra"><b>Il consiglio:</b> ${esc(s.advice)}</p>` : ''}
+        ${aff ? `<p class="horo-extra">Affinità: ${aff}</p>` : ''}
         <a class="link-btn" style="display:inline-block;margin-top:8px" href="${HORO_APP}/" target="_blank">Apri l'app dell'oroscopo</a></div>`, 'horo-grid');
     loadHoro.tries = 0;
   } catch {
